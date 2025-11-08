@@ -1,0 +1,391 @@
+import React, { useMemo, useState, useEffect } from "react";
+import { motion } from "framer-motion";
+import { Camera, Clock, MapPin, Flame, SendHorizontal, Lock, Globe2, Hash, Heart, MessageCircle, Share2, Check, X, LogOut } from "lucide-react";
+
+/**
+ * FREEZY APP – 放課後記録SNS（MVP）
+ * 追加: Appleでサインイン（モック）
+ * - 本番では Firebase Auth (OAuthProvider('apple.com')) を接続。
+ * - このCanvas版はプレビューのため、疑似サインインで挙動を確認できます。
+ */
+
+// --- Helper: time window (16:00-20:00, Asia/Tokyo) ---
+const isWithinPostingWindow = (d = new Date()) => {
+  const hour = d.getHours();
+  const min = d.getMinutes();
+  const minutes = hour * 60 + min;
+  return minutes >= 16 * 60 && minutes < 20 * 60;
+};
+
+const minutesToNextWindow = (d = new Date()) => {
+  const minutes = d.getHours() * 60 + d.getMinutes();
+  if (minutes < 16 * 60) return 16 * 60 - minutes; // until 16:00
+  if (minutes >= 20 * 60) return (24 * 60 - minutes) + 16 * 60; // until next day's 16:00
+  return 0;
+};
+
+// Mock data
+const MOCK_FEED = [
+  {
+    id: "p1",
+    user: "yuzu",
+    time: "16:27",
+    text: "チャイムの余韻。駅前の風が少し冷たかった。",
+    tags: ["#帰り道", "#放課後", "#今日の空"],
+    media: "https://images.unsplash.com/photo-1518837695005-2083093ee35b?w=1200",
+    likes: 127,
+    comments: 9,
+    privacy: "public",
+    place: "下関駅"
+  },
+  {
+    id: "p2",
+    user: "ren",
+    time: "17:03",
+    text: "信号待ち90秒、FREEZYのBGMに合わせて歩幅合わせた。",
+    tags: ["#信号待ち", "#歩幅テスト"],
+    media: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1200",
+    likes: 64,
+    comments: 3,
+    privacy: "friends",
+    place: "唐戸市場"
+  }
+];
+
+// --- Apple Sign-in UI (mock) ---
+function AppleSignInButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full h-11 rounded-xl border border-neutral-700 hover:bg-neutral-900 flex items-center justify-center gap-2"
+      title="Appleでサインイン"
+    >
+      <span className="text-sm">Appleでサインイン</span>
+    </button>
+  );
+}
+
+export default function App() {
+  // セッションはモック。実装時はFirebase Authに置換
+  const [session, setSession] = useState<null | { uid: string; name?: string }>(null);
+
+  const [now, setNow] = useState(new Date());
+  const [feed, setFeed] = useState(MOCK_FEED);
+  const [text, setText] = useState("");
+  const [tags, setTags] = useState(["#帰り道"]);
+  const [privacy, setPrivacy] = useState("public");
+  const [media, setMedia] = useState(null as string | null);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000 * 30);
+    return () => clearInterval(t);
+  }, []);
+
+  const canPost = useMemo(() => isWithinPostingWindow(now), [now]);
+  const mins = useMemo(() => minutesToNextWindow(now), [now]);
+
+  const hoursLeft = Math.floor(mins / 60);
+  const minutesLeft = mins % 60;
+
+  const handleAddTag = (t: string) => {
+    if (!t) return;
+    const norm = t.startsWith("#") ? t : `#${t}`;
+    if (!tags.includes(norm) && tags.length < 4) setTags([...tags, norm]);
+  };
+
+  const handleRemoveTag = (t: string) => setTags(tags.filter(x => x !== t));
+
+  const handleMockUpload = () => {
+    const imgs = [
+      "https://images.unsplash.com/photo-1491553895911-0055eca6402d?w=1200",
+      "https://images.unsplash.com/photo-1490020314465-47346d09b78d?w=1200",
+      "https://images.unsplash.com/photo-1514512364185-4c2b2b72b2e5?w=1200"
+    ];
+    const pick = imgs[Math.floor(Math.random() * imgs.length)];
+    setMedia(pick);
+  };
+
+  const submitPost = () => {
+    if (!canPost || !session) return;
+    if (!text && !media) return;
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    const item = {
+      id: `p${Date.now()}`,
+      user: session.name || "you",
+      time: `${hh}:${mm}`,
+      text,
+      tags,
+      media: media ?? undefined,
+      likes: 0,
+      comments: 0,
+      privacy,
+      place: "現在地（仮）"
+    } as any;
+    setFeed([item, ...feed]);
+    setText("");
+    setTags(["#帰り道"]);
+    setPrivacy("public");
+    setMedia(null);
+  };
+
+  // 未ログイン時の画面
+  if (!session) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-neutral-950 text-neutral-50">
+        <div className="w-full max-w-sm p-6 rounded-2xl border border-neutral-800">
+          <h1 className="text-xl font-bold">FREEZY APP</h1>
+          <p className="mt-1 text-xs text-neutral-400">放課後だけの記録SNS / 投稿可能時間 16:00–20:00（JST）</p>
+          <div className="mt-4">
+            <AppleSignInButton onClick={() => setSession({ uid: "mock-uid", name: "you" })} />
+          </div>
+          <div className="mt-4 text-[11px] text-neutral-500">
+            ※プレビュー用の疑似サインインです。本番は Firebase Auth の Apple に置換します。
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-neutral-950 text-neutral-50">
+      {/* Header */}
+      <header className="sticky top-0 z-30 backdrop-blur supports-[backdrop-filter]:bg-neutral-950/70 border-b border-neutral-800">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <motion.div initial={{opacity:0,y:-6}} animate={{opacity:1,y:0}} className="px-2 py-1 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center gap-2">
+              <Clock className="w-4 h-4"/>
+              <span className="font-mono text-sm">16:00–20:00</span>
+            </motion.div>
+            <span className="text-xs text-neutral-400">FREEZY APP – AFTER SCHOOL RUNWAY</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4"/>
+              <span className="text-sm">Streak: <b>3</b> days</span>
+            </div>
+            <button
+              onClick={() => setSession(null)}
+              className="px-2 py-1 rounded-lg border border-neutral-700 hover:bg-neutral-900 text-xs flex items-center gap-1"
+              title="サインアウト"
+            >
+              <LogOut className="w-3 h-3"/> Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero / 16:27 motif */}
+      <section className="max-w-3xl mx-auto px-4 pt-6 pb-2">
+        <motion.div initial={{opacity:0, y:6}} animate={{opacity:1, y:0}} className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-gradient-to-br from-neutral-900 to-black">
+          <div className="p-5 sm:p-6">
+            <div className="flex items-center justify-between">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">今日の帰り道を残す</h1>
+              <span className="font-mono text-xl sm:text-2xl">16:27</span>
+            </div>
+            <p className="mt-2 text-neutral-400 text-sm">投稿は16:00–20:00だけ。1日の“放課後”の一枚とひと言。</p>
+            {!canPost ? (
+              <div className="mt-3 text-sm text-neutral-300 flex items-center gap-2">
+                <Clock className="w-4 h-4"/>
+                {now.getHours() >= 20 ? (
+                  <span>今日の投稿は終了。また明日 {hoursLeft > 0 ? `${hoursLeft}時間${minutesLeft}分` : `${minutesLeft}分`} 後の16:00に。</span>
+                ) : (
+                  <span>投稿解禁まで {hoursLeft > 0 ? `${hoursLeft}時間${minutesLeft}分` : `${minutesLeft}分`} 待機。</span>
+                )}
+              </div>
+            ) : (
+              <div className="mt-3 text-sm text-emerald-400 flex items-center gap-2">
+                <Check className="w-4 h-4"/>
+                <span>いま投稿できます。</span>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      </section>
+
+      {/* Composer */}
+      <section className="max-w-3xl mx-auto px-4 pb-4">
+        <div className={`rounded-2xl border ${canPost ? "border-neutral-700 bg-neutral-900" : "border-neutral-800 bg-neutral-950"} overflow-hidden`}>
+          <div className="p-4 flex items-start gap-3">
+            <button onClick={handleMockUpload} className={`p-3 rounded-xl border ${canPost ? "hover:bg-neutral-800" : "opacity-60 cursor-not-allowed"} border-neutral-700 transition`}
+              disabled={!canPost} title="写真/動画(仮)">
+              <Camera className="w-5 h-5"/>
+            </button>
+            <div className="flex-1">
+              <textarea
+                value={text}
+                onChange={(e)=> setText(e.target.value)}
+                disabled={!canPost}
+                placeholder={canPost ? "ひと言メモ（例：帰り道の風が気持ちよかった）" : "16:00まで待ってね"}
+                className={`w-full bg-transparent outline-none resize-none min-h-[64px] text-sm placeholder-neutral-500 ${!canPost && "opacity-60"}`}
+              />
+              {media && (
+                <div className="mt-3">
+                  <img src={media} alt="upload" className="rounded-xl border border-neutral-800"/>
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {tags.map(t => (
+                  <span key={t} className="px-2 py-1 rounded-lg bg-neutral-800 text-xs flex items-center gap-1">
+                    <Hash className="w-3 h-3"/>{t}
+                    <button onClick={()=>handleRemoveTag(t)} className="ml-1 opacity-60 hover:opacity-100"><X className="w-3 h-3"/></button>
+                  </span>
+                ))}
+                <button onClick={()=>handleAddTag("今日の空")} className="text-xs px-2 py-1 rounded-lg border border-neutral-700 hover:bg-neutral-800">+タグ</button>
+                <div className="ml-auto flex items-center gap-2">
+                  <button onClick={()=> setPrivacy(privacy === "public" ? "friends" : "public")} className="px-2 py-1 rounded-lg border border-neutral-700 hover:bg-neutral-800 text-xs flex items-center gap-1">
+                    {privacy === "public" ? <Globe2 className="w-3 h-3"/> : <Lock className="w-3 h-3"/>}
+                    {privacy === "public" ? "全体" : "友だちのみ"}
+                  </button>
+                  <button onClick={submitPost} disabled={!canPost || (!text && !media)} className={`px-3 py-1.5 rounded-xl text-sm flex items-center gap-1 ${canPost && (text || media) ? "bg-neutral-50 text-neutral-950" : "bg-neutral-800 text-neutral-400 cursor-not-allowed"}`}>
+                    <SendHorizontal className="w-4 h-4"/>投稿
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="px-4 pb-4 text-xs text-neutral-500 flex items-center gap-2">
+            <MapPin className="w-3 h-3"/>位置情報はオプション。学校名・駅名などの大枠のみ保存（プライバシー配慮）。
+          </div>
+        </div>
+      </section>
+
+      {/* Feed */}
+      <main className="max-w-3xl mx-auto px-4 pb-16">
+        {feed.map(item => (
+          <article key={item.id} className="mb-4 rounded-2xl border border-neutral-800 overflow-hidden">
+            <div className="p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-neutral-800"/>
+                <div>
+                  <div className="text-sm font-medium">@{item.user}</div>
+                  <div className="text-xs text-neutral-500 flex items-center gap-2"><Clock className="w-3 h-3"/>{item.time} <MapPin className="w-3 h-3"/>{item.place}</div>
+                </div>
+              </div>
+              <span className={`text-[10px] px-2 py-0.5 rounded bg-neutral-900 border ${item.privacy === "public" ? "border-neutral-700" : "border-neutral-800"}`}>{item.privacy === "public" ? "PUBLIC" : "FRIENDS"}</span>
+            </div>
+            {item.media && <img src={item.media} alt="media" className="w-full max-h-[520px] object-cover"/>}
+            <div className="p-4">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap">{item.text}</p>
+              <div className="mt-2 flex flex-wrap gap-2 text-xs text-neutral-400">
+                {item.tags?.map((t: string) => <span key={t}>{t}</span>)}
+              </div>
+              <div className="mt-3 flex items-center gap-4 text-sm">
+                <button className="flex items-center gap-1 hover:opacity-80"><Heart className="w-4 h-4"/>{item.likes}</button>
+                <button className="flex items-center gap-1 hover:opacity-80"><MessageCircle className="w-4 h-4"/>{item.comments}</button>
+                <button className="flex items-center gap-1 hover:opacity-80"><Share2 className="w-4 h-4"/>シェア</button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </main>
+
+      {/* Footer – policy notes */}
+      <footer className="max-w-3xl mx-auto px-4 pb-10 text-[11px] text-neutral-500">
+        <div className="border border-neutral-900 rounded-2xl p-3">
+          <b>FREEZY / 16:27 – AFTER SCHOOL RUNWAY</b> ・ 放課後だけの記録。迷惑行為・個人情報の過度な掲載はNG。友達の顔は投稿前に確認しよう。
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------
+ * FIREBASE / BACKEND 実装メモ（本番用の雛形）
+ * この下はCanvas上の参考コード。実際は各ファイルに分割して配置してください。
+ * -------------------------------------------------------------
+
+1) Firestore セキュリティルール（postsはクライアントから書き込み禁止＝必ずサーバー経由）
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 投稿は読み取りのみ許可（書き込みはCloud Functions/Admin SDKから）
+    match /posts/{postId} {
+      allow read: if true;
+      allow create, update, delete: if false;
+    }
+
+    // 自分のプロフィールは自分だけが書ける
+    match /users/{uid} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+
+2) Cloud Functions（Node 18）– 16:00–20:00 JSTだけ投稿を受け付ける安全なエンドポイント
+
+// functions/src/index.ts
+import * as functions from 'firebase-functions/v2/https';
+import * as admin from 'firebase-admin';
+import { DateTime } from 'luxon';
+
+admin.initializeApp();
+const db = admin.firestore();
+
+export const createPost = functions.onRequest({ cors: true }, async (req, res) => {
+  try {
+    if (req.method !== 'POST') return res.status(405).send('Method Not Allowed');
+
+    // Firebase AuthのIDトークン検証（Authorization: Bearer <token>）
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    if (!token) return res.status(401).send('Missing token');
+    const decoded = await admin.auth().verifyIdToken(token);
+
+    // サーバ時刻をJSTで評価
+    const nowJST = DateTime.now().setZone('Asia/Tokyo');
+    const hour = nowJST.hour; // 0-23
+    if (hour < 16 || hour >= 20) {
+      return res.status(403).json({ error: 'POSTING_WINDOW_CLOSED', nowJST: nowJST.toISO() });
+    }
+
+    // 入力取得
+    const { text, tags = [], mediaURL = null, visibility = 'public', place_label = null } = req.body || {};
+    if (!text && !mediaURL) return res.status(400).json({ error: 'EMPTY_CONTENT' });
+
+    const post = {
+      userId: decoded.uid,
+      text: String(text || ''),
+      tags: Array.isArray(tags) ? tags.slice(0, 4) : [],
+      mediaURL: mediaURL ? String(mediaURL) : null,
+      visibility: visibility === 'friends' ? 'friends' : 'public',
+      place_label: place_label ? String(place_label) : null,
+      createdAt: admin.firestore.Timestamp.fromDate(new Date()),
+      createdAtJST: nowJST.toISO(), // 監査用
+    };
+
+    await db.collection('posts').add(post);
+    return res.status(200).json({ ok: true });
+  } catch (e: any) {
+    console.error(e);
+    return res.status(500).json({ error: 'INTERNAL', message: e?.message });
+  }
+});
+
+3) クライアントからの呼び出し例（Next.js / fetch）
+
+// app/actions/createPost.ts
+'use server'; // もしくはクライアントからfetch
+export async function createPostAction(input: { text?: string; tags?: string[]; mediaURL?: string | null; visibility?: 'public'|'friends'; place_label?: string | null }) {
+  // firebase/authで取得したIDトークンをAuthorizationに付与
+  const idToken = await getIdTokenOfCurrentUserSomehow();
+  const res = await fetch(process.env.NEXT_PUBLIC_FUNCTIONS_URL + '/createPost', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify(input)
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return await res.json();
+}
+
+4) 画像アップロード方針
+- ブラウザから直接StorageへはアップロードOK。ただしEXIF位置情報は**サーバーで剥がす**のが理想。
+- 可能ならアップロードを一度Functionsに中継し、sharp等でEXIF除去＆長辺1080px程度に圧縮。
+
+5) Appleサインイン（Web）メモ
+- Firebase Authの`OAuthProvider('apple.com')`で`signInWithRedirect`採用
+- メール非公開でもUID基準でusers/{uid}を作成し、handle名や学校ヒントをあとから設定
+
+*/
